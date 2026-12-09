@@ -1,0 +1,100 @@
+﻿<UserControl x:Class="LIFEQUEST.IncomeSourcesPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:LIFEQUEST">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel MaxWidth="560" Margin="20,10,20,30">
+            <Button Content="←  Назад" Background="#2A2A2A" Foreground="White"
+                    Style="{StaticResource FormButton}" HorizontalAlignment="Left" Click="Back_Click"/>
+
+            <TextBlock Text="Источники дохода" Foreground="White" FontSize="26" FontWeight="Bold"
+                       Margin="0,20,0,6"/>
+            <TextBlock Text="Скрытые источники пропадают из списка при записи дохода, но старые доходы с ними остаются."
+                       Foreground="#7F848C" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,14"/>
+
+            <ItemsControl x:Name="List">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Border CornerRadius="14" Background="#222226" Padding="12" Margin="0,0,0,8"
+                                Opacity="{Binding RowOpacity}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <Border Width="36" Height="36" CornerRadius="10" Background="#2E2E34">
+                                    <local:IconView IconName="{Binding Icon}" Tint="{Binding Color}"
+                                                    Width="18" Height="18"/>
+                                </Border>
+                                <StackPanel Grid.Column="1" Margin="12,0" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding Name}" Foreground="White" FontWeight="SemiBold"/>
+                                    <TextBlock Text="{Binding HiddenText}" Foreground="#7F848C" FontSize="11"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="2" Orientation="Horizontal">
+                                    <Button Content="Изменить" Background="#2A2A2A" Foreground="White"
+                                            Height="30" FontSize="12" Margin="0,0,6,0"
+                                            Style="{StaticResource FormButton}" Click="Edit_Click"/>
+                                    <Button Content="{Binding ToggleText}" Background="#2A2A2A" Foreground="White"
+                                            Height="30" FontSize="12"
+                                            Style="{StaticResource FormButton}" Click="Toggle_Click"/>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <Border CornerRadius="18" Background="#222226" Padding="18" Margin="0,16,0,0">
+                <StackPanel>
+                    <TextBlock x:Name="FormTitle" Foreground="White" FontSize="16" FontWeight="Bold"
+                               Margin="0,0,0,12"/>
+
+                    <TextBlock Text="Название" Foreground="#9AA0A6" Margin="0,0,0,4"/>
+                    <TextBox x:Name="NameBox"/>
+
+                    <TextBlock Text="Иконка" Foreground="#9AA0A6" Margin="0,14,0,6"/>
+                    <ListBox x:Name="IconList" Background="Transparent" BorderThickness="0"
+                             ItemContainerStyle="{StaticResource ChipItem}"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                        <ListBox.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel/>
+                            </ItemsPanelTemplate>
+                        </ListBox.ItemsPanel>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <local:IconView IconName="{Binding}" Width="24" Height="24"/>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+
+                    <TextBlock Text="Цвет" Foreground="#9AA0A6" Margin="0,6,0,6"/>
+                    <ListBox x:Name="ColorList" Background="Transparent" BorderThickness="0"
+                             ItemContainerStyle="{StaticResource ChipItem}">
+                        <ListBox.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel/>
+                            </ItemsPanelTemplate>
+                        </ListBox.ItemsPanel>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <Border Width="22" Height="22" CornerRadius="11" Background="{Binding}"/>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+
+                    <TextBlock x:Name="ErrorText" Foreground="#FF6B6B" Margin="0,8,0,0"
+                               Visibility="Collapsed" TextWrapping="Wrap"/>
+
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
+                        <Button Content="Очистить" Background="#2A2A2A" Foreground="White" Margin="0,0,10,0"
+                                Style="{StaticResource FormButton}" Click="Reset_Click"/>
+                        <Button Content="Сохранить" Background="#3AFF78"
+                                Style="{StaticResource FormButton}" Click="Save_Click"/>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

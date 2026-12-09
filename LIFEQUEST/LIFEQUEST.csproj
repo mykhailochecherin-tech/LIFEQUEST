@@ -1,0 +1,74 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Remove="Icons\arrow-clockwise.svg" />
+    <None Remove="Icons\arrow-left-right.svg" />
+    <None Remove="Icons\bed_sleep_icon_194749.svg" />
+    <None Remove="Icons\box-arrow-left.svg" />
+    <None Remove="Icons\calendar-fill.svg" />
+    <None Remove="Icons\car-front-fill.svg" />
+    <None Remove="Icons\diagram-3-fill.svg" />
+    <None Remove="Icons\education.svg" />
+    <None Remove="Icons\finance.svg" />
+    <None Remove="Icons\food.svg" />
+    <None Remove="Icons\game.svg" />
+    <None Remove="Icons\gift-fill.svg" />
+    <None Remove="Icons\gold.svg" />
+    <None Remove="Icons\health.svg" />
+    <None Remove="Icons\hearts.svg" />
+    <None Remove="Icons\house-fill.svg" />
+    <None Remove="Icons\minus.svg" />
+    <None Remove="Icons\mobil inet.svg" />
+    <None Remove="Icons\pencil-square.svg" />
+    <None Remove="Icons\phone-fill.svg" />
+    <None Remove="Icons\piggy-bank-fill.svg" />
+    <None Remove="Icons\plus.svg" />
+    <None Remove="Icons\shield-fill.svg" />
+    <None Remove="Icons\square.svg" />
+    <None Remove="Icons\star-fill.svg" />
+    <None Remove="Icons\vacation.svg" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.0" />
+    <PackageReference Include="SharpVectors.Wpf" Version="1.8.6" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Resource Include="Icons\arrow-clockwise.svg" />
+    <Resource Include="Icons\arrow-left-right.svg" />
+    <Resource Include="Icons\bed_sleep_icon_194749.svg" />
+    <Resource Include="Icons\box-arrow-left.svg" />
+    <Resource Include="Icons\calendar-fill.svg" />
+    <Resource Include="Icons\car-front-fill.svg" />
+    <Resource Include="Icons\diagram-3-fill.svg" />
+    <Resource Include="Icons\education.svg" />
+    <Resource Include="Icons\finance.svg" />
+    <Resource Include="Icons\food.svg" />
+    <Resource Include="Icons\game.svg" />
+    <Resource Include="Icons\gift-fill.svg" />
+    <Resource Include="Icons\gold.svg" />
+    <Resource Include="Icons\health.svg" />
+    <Resource Include="Icons\hearts.svg" />
+    <Resource Include="Icons\house-fill.svg" />
+    <Resource Include="Icons\minus.svg" />
+    <Resource Include="Icons\mobil inet.svg" />
+    <Resource Include="Icons\pencil-square.svg" />
+    <Resource Include="Icons\phone-fill.svg" />
+    <Resource Include="Icons\piggy-bank-fill.svg" />
+    <Resource Include="Icons\plus.svg" />
+    <Resource Include="Icons\shield-fill.svg" />
+    <Resource Include="Icons\square.svg" />
+    <Resource Include="Icons\star-fill.svg" />
+    <Resource Include="Icons\vacation.svg" />
+  </ItemGroup>
+
+</Project>

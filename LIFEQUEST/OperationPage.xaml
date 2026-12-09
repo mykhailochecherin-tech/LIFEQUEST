@@ -1,0 +1,50 @@
+﻿<UserControl x:Class="LIFEQUEST.OperationPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:LIFEQUEST">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel MaxWidth="520" Margin="20,10,20,30">
+            <Button Content="←  Назад" Background="#2A2A2A" Foreground="White"
+                    Style="{StaticResource FormButton}" HorizontalAlignment="Left" Click="Back_Click"/>
+
+            <TextBlock x:Name="HeaderText" Foreground="White" FontSize="26"
+                       FontWeight="Bold" Margin="0,20,0,10"/>
+
+            <StackPanel x:Name="FromPanel">
+                <TextBlock Text="Откуда (конверт)" Foreground="#9AA0A6" Margin="0,12,0,4"/>
+                <ComboBox x:Name="FromBox" DisplayMemberPath="Label"/>
+            </StackPanel>
+
+            <StackPanel x:Name="ToPanel">
+                <TextBlock Text="Куда (конверт)" Foreground="#9AA0A6" Margin="0,12,0,4"/>
+                <ComboBox x:Name="ToBox" DisplayMemberPath="Label"/>
+            </StackPanel>
+
+            <TextBlock Text="Сумма, €" Foreground="#9AA0A6" Margin="0,12,0,4"/>
+            <TextBox x:Name="AmountBox" local:MoneyInput.Enabled="True"/>
+
+            <StackPanel x:Name="AccountPanel">
+                <TextBlock Text="Оплачено со счёта" Foreground="#9AA0A6" Margin="0,12,0,4"/>
+                <ComboBox x:Name="AccountBox" DisplayMemberPath="Label"/>
+            </StackPanel>
+
+            <StackPanel x:Name="CategoryPanel">
+                <TextBlock Text="Категория" Foreground="#9AA0A6" Margin="0,12,0,4"/>
+                <ComboBox x:Name="CategoryBox" DisplayMemberPath="Name"/>
+            </StackPanel>
+
+            <TextBlock Text="Комментарий" Foreground="#9AA0A6" Margin="0,12,0,4"/>
+            <TextBox x:Name="CommentBox"/>
+
+            <TextBlock x:Name="ErrorText" Foreground="#FF6B6B" Margin="0,12,0,0"
+                       Visibility="Collapsed" TextWrapping="Wrap"/>
+
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,24,0,0">
+                <Button Content="Отмена" Background="#2A2A2A" Foreground="White"
+                        Style="{StaticResource FormButton}" Margin="0,0,10,0" Click="Back_Click"/>
+                <Button Content="Готово" Background="#3AC4FF"
+                        Style="{StaticResource FormButton}" Click="Ok_Click"/>
+            </StackPanel>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>
