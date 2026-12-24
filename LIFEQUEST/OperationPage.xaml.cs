@@ -99,6 +99,8 @@ namespace LIFEQUEST
             ErrorText.Visibility = Visibility.Visible;
         }
 
+        public void ShowError(string text) => Error(text);
+
         private void Ok_Click(object sender, RoutedEventArgs e)
         {
             if (!Money.TryParseCents(AmountBox.Text, out long cents) || cents <= 0)
