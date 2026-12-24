@@ -137,11 +137,18 @@ namespace LIFEQUEST
             page.Cancelled += CloseForm;
             page.Done += t =>
             {
-                DBAFinance.AddTransaction(t);
+                try
+                {
+                    DBAFinance.AddTransaction(t);
+                }
+                catch (Exception ex)
+                {
+                    page.ShowError(ex.Message);
+                    return;
+                }
                 CloseForm();
                 RefreshAll();
             };
-            OpenForm(page);
         }
 
         private void NewEnvelope_Click(object sender, RoutedEventArgs e)
@@ -185,6 +192,7 @@ namespace LIFEQUEST
             if (env == null) return;
 
             var view = new EnvelopeDetailView(env.Id);
+            view.DistributeRequested += OpenDistribute;
             view.Operate += (type, toThis) => Operate(type, env.Id, toThis);
             view.EditRequested += () => EditEnvelope(env.Id);
             view.Back += () =>
@@ -195,6 +203,13 @@ namespace LIFEQUEST
             };
             DetailHost.Content = view;
             DetailLayer.Visibility = Visibility.Visible;
+        }
+        private void OpenDistribute()
+        {
+            var page = new DistributePage();
+            page.Cancelled += CloseForm;
+            page.Saved += () => { CloseForm(); RefreshAll(); };
+            OpenForm(page);
         }
     }
 }

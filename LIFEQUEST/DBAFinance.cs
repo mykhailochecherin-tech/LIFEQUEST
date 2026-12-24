@@ -18,6 +18,9 @@ namespace LIFEQUEST
         {
             var conn = new SqliteConnection(ConnectionString);
             conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;";
+            cmd.ExecuteNonQuery();
             return conn;
         }
 
@@ -33,6 +36,104 @@ namespace LIFEQUEST
             using var cmd = conn.CreateCommand();
             cmd.CommandText = sql;
             return Convert.ToInt64(cmd.ExecuteScalar());
+        }
+
+        // ---------- Правила финансов: единое место проверок ----------
+        private static InvalidOperationException Rule(string message) => new(message);
+
+        private static void CheckAmount(long cents)
+        {
+            if (cents <= 0) throw Rule("Сумма должна быть больше нуля.");
+            if (cents > 100_000_000_000L) throw Rule("Сумма слишком большая.");
+        }
+
+        // Единое правило дат: не позже сегодняшнего дня (и для создания, и для правки)
+        private static void CheckDate(DateTime date)
+        {
+            if (date.Date > DateTime.Today)
+                throw Rule("Дата не может быть в будущем. Выбери сегодняшнюю или более раннюю дату.");
+        }
+
+        private static long CountOf(SqliteConnection conn, SqliteTransaction tx, string sql, long id)
+        {
+            using var c = conn.CreateCommand();
+            c.Transaction = tx;
+            c.CommandText = sql;
+            c.Parameters.AddWithValue("$id", id);
+            return Convert.ToInt64(c.ExecuteScalar());
+        }
+
+        private static void RequireEnvelope(SqliteConnection conn, SqliteTransaction tx, int? id, string role)
+        {
+            if (id is not int i ||
+                CountOf(conn, tx, "SELECT COUNT(*) FROM Envelopes WHERE Id = $id AND IsArchived = 0", i) == 0)
+                throw Rule($"{role}: конверт не найден или уже закрыт.");
+        }
+
+        private static void RequireAccount(SqliteConnection conn, SqliteTransaction tx, int? id, string role,
+                                           bool allowHidden = false)
+        {
+            string sql = allowHidden
+                ? "SELECT COUNT(*) FROM Accounts WHERE Id = $id"
+                : "SELECT COUNT(*) FROM Accounts WHERE Id = $id AND IsHidden = 0";
+            if (id is not int i || CountOf(conn, tx, sql, i) == 0)
+                throw Rule($"{role}: счёт не найден или скрыт.");
+        }
+
+        private static void RequireCategory(SqliteConnection conn, SqliteTransaction tx, int? id)
+        {
+            if (id is int i && CountOf(conn, tx, "SELECT COUNT(*) FROM Categories WHERE Id = $id", i) == 0)
+                throw Rule("Категория не найдена.");
+        }
+
+        // Кто сейчас в минусе (конверты и счета). Сравниваем «до» и «после»,
+        // чтобы старые проблемы в данных не блокировали новые операции.
+        private static HashSet<string> NegativeSet(SqliteConnection conn, SqliteTransaction tx)
+        {
+            var set = new HashSet<string>();
+            using var c = conn.CreateCommand();
+            c.Transaction = tx;
+            c.CommandText = @"
+                SELECT 'конверт «' || e.Name || '»' FROM Envelopes e
+                WHERE COALESCE((SELECT SUM(AmountCents) FROM Transactions WHERE ToEnvelopeId = e.Id), 0)
+                    - COALESCE((SELECT SUM(AmountCents) FROM Transactions WHERE FromEnvelopeId = e.Id), 0) < 0
+                UNION ALL
+                SELECT 'счёт «' || a.Name || '»' FROM Accounts a
+                WHERE a.OpeningCents
+                    + COALESCE((SELECT SUM(AmountCents) FROM Transactions WHERE AccountId = a.Id AND Type = 0), 0)
+                    - COALESCE((SELECT SUM(AmountCents) FROM Transactions WHERE AccountId = a.Id AND Type IN (1, 3)), 0)
+                    + COALESCE((SELECT SUM(AmountCents) FROM Transactions WHERE ToAccountId = a.Id AND Type = 3), 0) < 0";
+            using var r = c.ExecuteReader();
+            while (r.Read()) set.Add(r.GetString(0));
+            return set;
+        }
+
+        // template содержит {0}: название того, что ушло бы в минус
+        private static void EnsureNoNewNegative(SqliteConnection conn, SqliteTransaction tx,
+                                                HashSet<string> before, string template)
+        {
+            foreach (var n in NegativeSet(conn, tx))
+                if (!before.Contains(n)) throw Rule(string.Format(template, n));
+        }
+
+        private static void InsertTx(SqliteConnection conn, SqliteTransaction tx, FinanceTransaction t)
+        {
+            using var cmd = conn.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.CommandText = @"INSERT INTO Transactions
+                (Date, AmountCents, Type, FromEnvelopeId, ToEnvelopeId, CategoryId, Comment, AccountId, ToAccountId)
+                VALUES ($d, $a, $t, $f, $to, $c, $m, $acc, $toacc)";
+            bool hasAccount = t.Type is TransactionType.Income or TransactionType.Expense;
+            cmd.Parameters.AddWithValue("$d", t.Date.ToString("s"));
+            cmd.Parameters.AddWithValue("$a", t.AmountCents);
+            cmd.Parameters.AddWithValue("$t", (int)t.Type);
+            cmd.Parameters.AddWithValue("$f", (object?)t.FromEnvelopeId ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("$to", (object?)t.ToEnvelopeId ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("$c", (object?)t.CategoryId ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("$m", t.Comment ?? "");
+            cmd.Parameters.AddWithValue("$acc", hasAccount ? (object?)t.AccountId ?? DBNull.Value : DBNull.Value);
+            cmd.Parameters.AddWithValue("$toacc", DBNull.Value);
+            cmd.ExecuteNonQuery();
         }
 
         // ---------- Инициализация ----------
@@ -290,21 +391,35 @@ namespace LIFEQUEST
 
         public static void AddTransaction(FinanceTransaction t)
         {
+            CheckAmount(t.AmountCents);
+            CheckDate(t.Date);
+
             using var conn = Open();
-            using var cmd = conn.CreateCommand();
-            cmd.CommandText = @"INSERT INTO Transactions
-                (Date, AmountCents, Type, FromEnvelopeId, ToEnvelopeId, CategoryId, Comment, AccountId, ToAccountId)
-                VALUES ($d, $a, $t, $f, $to, $c, $m, $acc, $toacc)";
-            cmd.Parameters.AddWithValue("$d", t.Date.ToString("s"));
-            cmd.Parameters.AddWithValue("$a", t.AmountCents);
-            cmd.Parameters.AddWithValue("$t", (int)t.Type);
-            cmd.Parameters.AddWithValue("$f", (object?)t.FromEnvelopeId ?? DBNull.Value);
-            cmd.Parameters.AddWithValue("$to", (object?)t.ToEnvelopeId ?? DBNull.Value);
-            cmd.Parameters.AddWithValue("$c", (object?)t.CategoryId ?? DBNull.Value);
-            cmd.Parameters.AddWithValue("$m", t.Comment);
-            cmd.Parameters.AddWithValue("$acc", (object?)t.AccountId ?? DBNull.Value);
-            cmd.Parameters.AddWithValue("$toacc", (object?)t.ToAccountId ?? DBNull.Value);
-            cmd.ExecuteNonQuery();
+            using var tx = conn.BeginTransaction();
+
+            switch (t.Type)
+            {
+                case TransactionType.Expense:
+                    RequireEnvelope(conn, tx, t.FromEnvelopeId, "Откуда списать");
+                    RequireAccount(conn, tx, t.AccountId, "Чем оплачено");
+                    RequireCategory(conn, tx, t.CategoryId);
+                    if (t.ToEnvelopeId != null) throw Rule("У расхода не бывает конверта назначения.");
+                    break;
+
+                case TransactionType.Transfer:
+                    RequireEnvelope(conn, tx, t.FromEnvelopeId, "Откуда");
+                    RequireEnvelope(conn, tx, t.ToEnvelopeId, "Куда");
+                    if (t.FromEnvelopeId == t.ToEnvelopeId) throw Rule("Откуда и куда должны отличаться.");
+                    break;
+
+                default:
+                    throw Rule("Доход и перевод между счетами сохраняются отдельными методами.");
+            }
+
+            var before = NegativeSet(conn, tx);
+            InsertTx(conn, tx, t);
+            EnsureNoNewNegative(conn, tx, before, "Не хватает денег: {0} ушёл бы в минус. Операция не сохранена.");
+            tx.Commit();
         }
 
         // История конверта
@@ -345,62 +460,69 @@ namespace LIFEQUEST
             return r.Read() ? ReadTx(r) : null;
         }
 
-        // Ищет конверт или счёт, который после изменения ушёл бы в минус
-        private static string? FindNegative(SqliteConnection conn, SqliteTransaction tx)
-        {
-            using var c = conn.CreateCommand();
-            c.Transaction = tx;
-            c.CommandText = @"
-                SELECT 'конверт «' || e.Name || '»' FROM Envelopes e
-                WHERE COALESCE((SELECT SUM(AmountCents) FROM Transactions WHERE ToEnvelopeId = e.Id), 0)
-                    - COALESCE((SELECT SUM(AmountCents) FROM Transactions WHERE FromEnvelopeId = e.Id), 0) < 0
-                UNION ALL
-                SELECT 'счёт «' || a.Name || '»' FROM Accounts a
-                WHERE a.OpeningCents
-                    + COALESCE((SELECT SUM(AmountCents) FROM Transactions WHERE AccountId = a.Id AND Type = 0), 0)
-                    - COALESCE((SELECT SUM(AmountCents) FROM Transactions WHERE AccountId = a.Id AND Type IN (1, 3)), 0)
-                    + COALESCE((SELECT SUM(AmountCents) FROM Transactions WHERE ToAccountId = a.Id AND Type = 3), 0) < 0
-                LIMIT 1";
-            return c.ExecuteScalar() as string;
-        }
-
         // Меняет дату, сумму, категорию, комментарий и счёт. Либо всё, либо ничего.
         public static void UpdateTransaction(FinanceTransaction t)
         {
+            CheckAmount(t.AmountCents);
+            CheckDate(t.Date);
+
             using var conn = Open();
             using var tx = conn.BeginTransaction();
 
-            if (t.Type == TransactionType.Income)
+            TransactionType kind;
+            bool isAllocation;
+            using (var c = conn.CreateCommand())
             {
+                c.Transaction = tx;
+                c.CommandText = "SELECT Type, IncomeId FROM Transactions WHERE Id = $id";
+                c.Parameters.AddWithValue("$id", t.Id);
+                using var r = c.ExecuteReader();
+                if (!r.Read()) throw Rule("Операция не найдена: возможно, она уже удалена.");
+                kind = (TransactionType)r.GetInt32(0);
+                isAllocation = !r.IsDBNull(1);
+            }
+
+            if (isAllocation)
+                throw Rule("Это распределение дохода. Его нельзя менять отдельно: измени сам доход или удали эту операцию.");
+
+            if (kind == TransactionType.Expense)
+            {
+                RequireAccount(conn, tx, t.AccountId, "Чем оплачено", allowHidden: true);
+                RequireCategory(conn, tx, t.CategoryId);
+            }
+            else if (kind == TransactionType.Income)
+            {
+                RequireAccount(conn, tx, t.AccountId, "Куда зачислено", allowHidden: true);
+
                 using var c = conn.CreateCommand();
                 c.Transaction = tx;
                 c.CommandText = "SELECT COALESCE(SUM(AmountCents), 0) FROM Transactions WHERE IncomeId = $id";
                 c.Parameters.AddWithValue("$id", t.Id);
                 long allocated = Convert.ToInt64(c.ExecuteScalar());
                 if (t.AmountCents < allocated)
-                    throw new InvalidOperationException(
-                        $"Сумма дохода не может быть меньше уже распределённой ({Money.Format(allocated)}).");
+                    throw Rule($"Сумма дохода не может быть меньше уже распределённой ({Money.Format(allocated)}).");
             }
+
+            var before = NegativeSet(conn, tx);
 
             using (var u = conn.CreateCommand())
             {
                 u.Transaction = tx;
                 u.CommandText = @"UPDATE Transactions
-                                  SET Date = $d, AmountCents = $a, CategoryId = $c, Comment = $m, AccountId = $acc
+                                  SET Date = $d, AmountCents = $a, Comment = $m,
+                                      CategoryId = CASE WHEN Type = 1 THEN $c ELSE CategoryId END,
+                                      AccountId = CASE WHEN Type IN (0, 1) THEN $acc ELSE AccountId END
                                   WHERE Id = $id";
                 u.Parameters.AddWithValue("$d", t.Date.ToString("s"));
                 u.Parameters.AddWithValue("$a", t.AmountCents);
+                u.Parameters.AddWithValue("$m", t.Comment ?? "");
                 u.Parameters.AddWithValue("$c", (object?)t.CategoryId ?? DBNull.Value);
-                u.Parameters.AddWithValue("$m", t.Comment);
                 u.Parameters.AddWithValue("$acc", (object?)t.AccountId ?? DBNull.Value);
                 u.Parameters.AddWithValue("$id", t.Id);
                 u.ExecuteNonQuery();
             }
 
-            var bad = FindNegative(conn, tx);
-            if (bad != null)
-                throw new InvalidOperationException($"После изменения {bad} уйдёт в минус. Изменение не сохранено.");
-
+            EnsureNoNewNegative(conn, tx, before, "После изменения {0} ушёл бы в минус. Изменение не сохранено.");
             tx.Commit();
         }
 
@@ -410,6 +532,11 @@ namespace LIFEQUEST
             using var conn = Open();
             using var tx = conn.BeginTransaction();
 
+            if (CountOf(conn, tx, "SELECT COUNT(*) FROM Transactions WHERE Id = $id", id) == 0)
+                throw Rule("Операция не найдена: возможно, она уже удалена.");
+
+            var before = NegativeSet(conn, tx);
+
             using (var d = conn.CreateCommand())
             {
                 d.Transaction = tx;
@@ -418,10 +545,7 @@ namespace LIFEQUEST
                 d.ExecuteNonQuery();
             }
 
-            var bad = FindNegative(conn, tx);
-            if (bad != null)
-                throw new InvalidOperationException($"После удаления {bad} ушёл бы в минус. Операция не удалена.");
-
+            EnsureNoNewNegative(conn, tx, before, "После удаления {0} ушёл бы в минус. Операция не удалена.");
             tx.Commit();
         }
 
@@ -509,18 +633,35 @@ namespace LIFEQUEST
         // Перевод между счетами: конверты не меняются, это не доход и не расход
         public static void AddAccountTransfer(DateTime date, long cents, int fromAccountId, int toAccountId, string note)
         {
+            CheckAmount(cents);
+            CheckDate(date);
+            if (fromAccountId == toAccountId) throw Rule("Откуда и куда должны отличаться.");
+
             using var conn = Open();
-            using var cmd = conn.CreateCommand();
-            cmd.CommandText = @"INSERT INTO Transactions
-                (Date, AmountCents, Type, FromEnvelopeId, ToEnvelopeId, CategoryId, Comment, AccountId, ToAccountId)
-                VALUES ($d, $a, $t, NULL, NULL, NULL, $m, $f, $to)";
-            cmd.Parameters.AddWithValue("$d", date.ToString("s"));
-            cmd.Parameters.AddWithValue("$a", cents);
-            cmd.Parameters.AddWithValue("$t", (int)TransactionType.AccountTransfer);
-            cmd.Parameters.AddWithValue("$m", note);
-            cmd.Parameters.AddWithValue("$f", fromAccountId);
-            cmd.Parameters.AddWithValue("$to", toAccountId);
-            cmd.ExecuteNonQuery();
+            using var tx = conn.BeginTransaction();
+
+            RequireAccount(conn, tx, fromAccountId, "Откуда");
+            RequireAccount(conn, tx, toAccountId, "Куда");
+
+            var before = NegativeSet(conn, tx);
+
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.Transaction = tx;
+                cmd.CommandText = @"INSERT INTO Transactions
+                    (Date, AmountCents, Type, FromEnvelopeId, ToEnvelopeId, CategoryId, Comment, AccountId, ToAccountId)
+                    VALUES ($d, $a, $t, NULL, NULL, NULL, $m, $f, $to)";
+                cmd.Parameters.AddWithValue("$d", date.ToString("s"));
+                cmd.Parameters.AddWithValue("$a", cents);
+                cmd.Parameters.AddWithValue("$t", (int)TransactionType.AccountTransfer);
+                cmd.Parameters.AddWithValue("$m", note ?? "");
+                cmd.Parameters.AddWithValue("$f", fromAccountId);
+                cmd.Parameters.AddWithValue("$to", toAccountId);
+                cmd.ExecuteNonQuery();
+            }
+
+            EnsureNoNewNegative(conn, tx, before, "Не хватает денег: {0} ушёл бы в минус. Перевод не сохранён.");
+            tx.Commit();
         }
 
         // ---------- Источники дохода ----------
@@ -583,8 +724,20 @@ namespace LIFEQUEST
         // Одна транзакция SQLite. Доход записывается один раз и один раз попадает на выбранный счёт.
         // Переводы-распределения счёт не трогают.
         public static void AddIncome(DateTime date, long cents, IncomeSource source, string note,
-                                     List<(int EnvelopeId, long Cents)> allocations, int accountId)
+                             List<(int EnvelopeId, long Cents)> allocations, int accountId)
         {
+            CheckAmount(cents);
+            CheckDate(date);
+
+            long allocSum = 0;
+            foreach (var (_, a) in allocations)
+            {
+                if (a < 0) throw Rule("Сумма распределения не может быть отрицательной.");
+                allocSum += a;
+            }
+            if (allocSum > cents)
+                throw Rule($"Распределено больше, чем сумма дохода, на {Money.Format(allocSum - cents)}.");
+
             using var conn = Open();
             using var tx = conn.BeginTransaction();
 
@@ -597,8 +750,18 @@ namespace LIFEQUEST
                 return Convert.ToInt64(c.ExecuteScalar());
             }
 
+            if (CountOf(conn, tx, "SELECT COUNT(*) FROM IncomeSources WHERE Id = $id", source.Id) == 0)
+                throw Rule("Источник дохода не найден.");
+            RequireAccount(conn, tx, accountId, "Куда зачислить");
+
             long unassignedId = Run(
                 "SELECT Id FROM Envelopes WHERE IsSystem = 1 AND Name = 'Нераспределённое'", _ => { });
+
+            foreach (var (envId, amount) in allocations)
+                if (amount > 0 && envId != unassignedId)
+                    RequireEnvelope(conn, tx, envId, "Конверт распределения");
+
+            var before = NegativeSet(conn, tx);
 
             long incomeId = Run(@"INSERT INTO Transactions
                     (Date, AmountCents, Type, FromEnvelopeId, ToEnvelopeId, CategoryId, Comment, SourceId, AccountId)
@@ -610,7 +773,7 @@ namespace LIFEQUEST
                     c.Parameters.AddWithValue("$a", cents);
                     c.Parameters.AddWithValue("$t", (int)TransactionType.Income);
                     c.Parameters.AddWithValue("$to", unassignedId);
-                    c.Parameters.AddWithValue("$m", note);
+                    c.Parameters.AddWithValue("$m", note ?? "");
                     c.Parameters.AddWithValue("$s", source.Id);
                     c.Parameters.AddWithValue("$acc", accountId);
                 });
@@ -635,6 +798,7 @@ namespace LIFEQUEST
                     });
             }
 
+            EnsureNoNewNegative(conn, tx, before, "Доход не сохранён: {0} ушёл бы в минус.");
             tx.Commit();
         }
 

@@ -555,25 +555,33 @@ namespace LIFEQUEST
 
         private void DoDelete()
         {
-            if (_env.BalanceCents > 0)
+            try
             {
-                var unassigned = DBAFinance.GetEnvelopes()
-                    .FirstOrDefault(x => x.IsSystem && x.Name == "Нераспределённое");
-                if (unassigned == null) return;
-
-                DBAFinance.AddTransaction(new FinanceTransaction
+                if (_env.BalanceCents > 0)
                 {
-                    Date = DateTime.Now,
-                    AmountCents = _env.BalanceCents,
-                    Type = TransactionType.Transfer,
-                    FromEnvelopeId = _env.Id,
-                    ToEnvelopeId = unassigned.Id,
-                    Comment = "Закрытие конверта"
-                });
-            }
+                    var unassigned = DBAFinance.GetEnvelopes()
+                        .FirstOrDefault(x => x.IsSystem && x.Name == "Нераспределённое");
+                    if (unassigned == null) return;
 
-            DBAFinance.ArchiveEnvelope(_env.Id);
-            Back?.Invoke();
+                    DBAFinance.AddTransaction(new FinanceTransaction
+                    {
+                        Date = DateTime.Now,
+                        AmountCents = _env.BalanceCents,
+                        Type = TransactionType.Transfer,
+                        FromEnvelopeId = _env.Id,
+                        ToEnvelopeId = unassigned.Id,
+                        Comment = "Закрытие конверта"
+                    });
+                }
+
+                DBAFinance.ArchiveEnvelope(_env.Id);
+                Back?.Invoke();
+            }
+            catch (Exception ex)
+            {
+                (Application.Current.MainWindow as MainWindow)?.Confirm(
+                    "Не удалось закрыть конверт", ex.Message, "Понятно", () => { });
+            }
         }
 
         private void Back_Click(object sender, RoutedEventArgs e) => Back?.Invoke();
